@@ -36,5 +36,6 @@ export const api = {
   remove: (id: number) => request<void>('DELETE', `/todos/${id}`),
   complete: (id: number) => request<Todo>('POST', `/todos/${id}/complete`),
   reopen: (id: number) => request<Todo>('POST', `/todos/${id}/reopen`),
+  skip: (id: number) => request<Todo>('POST', `/todos/${id}/skip`),
   move: (id: number, position: number) => request<Todo>('POST', `/todos/${id}/move`, { position }),
 };

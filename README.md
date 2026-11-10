@@ -1,7 +1,7 @@
 # wctodo
 
-A personal, single-user todo tracker: a web app (dark mode only), a CLI, and ntfy reminders for todos
-that are nearly due or overdue.
+A personal, single-user todo tracker: a web app (dark mode only), a CLI, ntfy reminders for todos
+that are nearly due or overdue, and repeating todos.
 
 There is no built-in authentication. The server listens on `127.0.0.1` and expects a reverse proxy in
 front of it to terminate TLS and enforce mTLS. **Anything that can reach the server port directly has
@@ -51,7 +51,36 @@ Other scripts: `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm format`, `pnpm 
 | position          | Manual "do next" order of open todos (1 = next). New todos go to the end.                  |
 | notifyBeforeHours | Optional override: start notifying this long before due.                                   |
 | notifyEveryHours  | Optional override: repeat interval while due soon or overdue. `0` turns notifications off. |
+| repeat            | Optional repeat rule, see [Repeating todos](#repeating-todos). Requires a due date.        |
 | completedAt       | Set when completed. Completed todos drop out of the order; reopening puts them last.       |
+
+## Repeating todos
+
+A todo can repeat on a fixed schedule ("take out the trash every Sunday") or a set time after you
+complete it ("change the filter 30 days after"). Completing a repeating todo records a separate
+completed todo for the history, then moves the original (same id) on to its next due date and to the
+end of the list. Skipping moves it on without recording anything. Deleting it leaves the history.
+
+A rule is stored as:
+
+```json
+{ "unit": "week", "interval": 1, "weekdays": [0], "from": "schedule", "tz": "Australia/Sydney" }
+```
+
+- `unit` is `day`, `week`, `month` or `year`, repeated every `interval` units (default 1).
+- `weekdays` (weekly schedules only, 0 = Sunday) picks the days. Without it, a weekly todo repeats on
+  its due date's weekday. Multi-week intervals count weeks starting on Monday.
+- `from` is `schedule` (default): dates are counted from the due date, and occurrences you've missed are
+  skipped rather than piled up. Completing early moves to the occurrence after the current one. With
+  `completion`, the next due date is `interval` units after the day you complete it, at the same time
+  of day.
+- `tz` is the IANA time zone the schedule runs in, so 09:00 stays 09:00 across DST changes. The CLI and
+  web app use their local zone.
+
+Monthly and yearly schedules count from the date the series started, so a todo due on the 31st falls on
+the 30th or 28th in shorter months and comes back to the 31st after. Setting a todo's due date or rule
+by hand starts the series again from that due date. A repeating todo created without a due date starts
+at the next 09:00 on a matching day.
 
 ## Notifications
 
@@ -122,10 +151,14 @@ needed if the server certificate isn't signed by a public CA. The default URL is
 wctodo ls                                   # open todos in order (-c completed, -a all, --json)
 wctodo add Pay rent --due "fri 17:00" -p high -d "Transfer to landlord"
 wctodo add Call the bank --at 1             # insert at the top
+wctodo add Take out the trash -r sun        # repeats every Sunday, first due next Sunday 09:00
+wctodo add Change filter -r "every 30 days after done" --due +30d
 wctodo show 3
 wctodo edit 3 --due none --every 1 -p critical
 wctodo edit 3 --before default              # back to the server default
-wctodo done 3 4
+wctodo edit 3 --repeat none                 # stop repeating
+wctodo done 3 4                             # repeating todos move on to their next due date
+wctodo skip 3                               # move a repeating todo on without completing it
 wctodo reopen 3
 wctodo move 5 top                           # or a position number, or "bottom"
 wctodo rm 3                                 # asks first; -y to skip
@@ -136,6 +169,11 @@ wctodo config                               # show effective settings
 Due dates accept `2026-11-20`, `"2026-11-20 14:30"`, `today`, `tomorrow`, weekday names (`fri`,
 `"monday 9:30"`), relative offsets (`+30m`, `+4h`, `+3d`, `+1w`), full ISO timestamps, or `none`.
 A date with no time means 09:00 local time.
+
+Repeat rules (`-r`/`--repeat`) accept `daily`, `weekly`, `fortnightly`, `monthly`, `yearly`, weekdays
+(`sun`, `"mon,thu"`, `weekdays`, `weekends`), `"every 3 days"`, `"every other week"`,
+`"every 2 weeks on sat"`, an `after done` suffix to count from completion, or `none`. `ls` marks
+repeating todos with ↻.
 
 ## Docker
 
@@ -152,19 +190,21 @@ non-root `node` user and has a healthcheck on `/api/health`.
 
 All endpoints are JSON under `/api`.
 
-| Method & path                  | Body / query                                                                              |
-| ------------------------------ | ----------------------------------------------------------------------------------------- |
-| `GET /api/health`              |                                                                                           |
-| `GET /api/settings`            | Server notification defaults and whether ntfy is configured.                              |
-| `GET /api/todos`               | `?status=open` (default, ordered by position) \| `completed` \| `all`                     |
-| `POST /api/todos`              | `{ title, detail?, dueAt?, priority?, notifyBeforeHours?, notifyEveryHours?, position? }` |
-| `GET /api/todos/:id`           |                                                                                           |
-| `PATCH /api/todos/:id`         | Any of the create fields except `position`; `null` clears optional fields.                |
-| `DELETE /api/todos/:id`        |                                                                                           |
-| `POST /api/todos/:id/complete` |                                                                                           |
-| `POST /api/todos/:id/reopen`   |                                                                                           |
-| `POST /api/todos/:id/move`     | `{ position }`, 1-based and clamped to the list.                                          |
-| `POST /api/notifications/test` | Sends a test notification.                                                                |
+| Method & path                  | Body / query                                                                                       |
+| ------------------------------ | -------------------------------------------------------------------------------------------------- |
+| `GET /api/health`              |                                                                                                    |
+| `GET /api/settings`            | Server notification defaults and whether ntfy is configured.                                       |
+| `GET /api/todos`               | `?status=open` (default, ordered by position) \| `completed` \| `all`                              |
+| `POST /api/todos`              | `{ title, detail?, dueAt?, priority?, notifyBeforeHours?, notifyEveryHours?, repeat?, position? }` |
+| `GET /api/todos/:id`           |                                                                                                    |
+| `PATCH /api/todos/:id`         | Any of the create fields except `position`; `null` clears optional fields.                         |
+| `DELETE /api/todos/:id`        |                                                                                                    |
+| `POST /api/todos/:id/complete` |                                                                                                    |
+| `POST /api/todos/:id/reopen`   |                                                                                                    |
+| `POST /api/todos/:id/skip`     | Repeating todos only: move on to the next due date.                                                |
+| `POST /api/todos/:id/move`     | `{ position }`, 1-based and clamped to the list.                                                   |
+| `POST /api/notifications/test` | Sends a test notification.                                                                         |
 
-`dueAt` must be an ISO 8601 timestamp with a timezone offset or `Z`. Validation errors return `400`
-with a readable `message`.
+`dueAt` must be an ISO 8601 timestamp with a timezone offset or `Z`. Completing a repeating todo
+returns it with its next due date (still open). Validation errors return `400` with a readable
+`message`.

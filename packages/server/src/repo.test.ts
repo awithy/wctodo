@@ -94,3 +94,84 @@ describe('TodoRepo', () => {
     expect(() => repo.delete(b!.id)).toThrow(/not found/);
   });
 });
+
+describe('TodoRepo repeating todos', () => {
+  const SYD = 'Australia/Sydney';
+  const sundays = { unit: 'week' as const, weekdays: [0], tz: SYD };
+  let clock: Date;
+
+  beforeEach(() => {
+    clock = new Date('2026-11-11T04:30:00Z'); // Wed 11th 15:30 in Sydney
+    repo = new TodoRepo(openDatabase(':memory:'), () => clock);
+  });
+
+  it('picks a first due date from the rule when none is given', () => {
+    const t = repo.create({ title: 'Trash', repeat: sundays });
+    expect(t.dueAt).toBe('2026-11-14T22:00:00.000Z'); // Sun 15th 09:00
+    expect(t.repeat).toEqual({
+      unit: 'week',
+      interval: 1,
+      weekdays: [0],
+      from: 'schedule',
+      tz: SYD,
+    });
+  });
+
+  it('records a completed copy and rolls on to the end of the list', () => {
+    const t = repo.create({ title: 'Trash', repeat: sundays, priority: 'high', detail: 'bins' });
+    repo.create({ title: 'Other' });
+    repo.markNotified(t.id, 'overdue', clock);
+    clock = new Date('2026-11-15T08:00:00Z'); // Sun 19:00, done on the day
+    const next = repo.complete(t.id);
+    expect(next).toMatchObject({
+      id: t.id,
+      completedAt: null,
+      dueAt: '2026-11-21T22:00:00.000Z',
+      lastNotifiedAt: null,
+      position: 2,
+    });
+    expect(titles()).toEqual(['Other', 'Trash']);
+    const [done] = repo.list('completed');
+    expect(done).toMatchObject({
+      title: 'Trash',
+      detail: 'bins',
+      priority: 'high',
+      dueAt: t.dueAt,
+      repeat: null,
+      completedAt: clock.toISOString(),
+    });
+    expect(done!.id).not.toBe(t.id);
+  });
+
+  it('skips without recording a completion', () => {
+    const t = repo.create({ title: 'Trash', repeat: sundays });
+    expect(repo.skip(t.id).dueAt).toBe('2026-11-21T22:00:00.000Z');
+    expect(repo.list('completed')).toEqual([]);
+    const plain = repo.create({ title: 'x' });
+    expect(() => repo.skip(plain.id)).toThrow(/repeating/);
+  });
+
+  it('counts monthly schedules from the series start, not the clamped date', () => {
+    const r = { unit: 'month', tz: 'UTC' } as const;
+    clock = new Date('2026-01-31T10:00:00Z');
+    const t = repo.create({ title: 'Rent', dueAt: '2026-01-31T09:00:00Z', repeat: r });
+    expect(repo.complete(t.id).dueAt).toBe('2026-02-28T09:00:00.000Z');
+    // Saving the same rule and due date again (as the web editor does) keeps the series start.
+    repo.update(t.id, { repeat: r, dueAt: '2026-02-28T09:00:00.000Z' });
+    clock = new Date('2026-02-28T10:00:00Z');
+    expect(repo.complete(t.id).dueAt).toBe('2026-03-31T09:00:00.000Z');
+    // A new due date restarts the series from it.
+    repo.update(t.id, { dueAt: '2026-04-15T09:00:00Z' });
+    expect(repo.skip(t.id).dueAt).toBe('2026-05-15T09:00:00.000Z');
+  });
+
+  it('adds and removes rules on existing todos', () => {
+    const t = repo.create({ title: 'Trash' });
+    expect(repo.update(t.id, { repeat: sundays }).dueAt).toBe('2026-11-14T22:00:00.000Z');
+    expect(() => repo.update(t.id, { dueAt: null })).toThrow(/needs a due date/);
+    const plain = repo.update(t.id, { repeat: null });
+    expect(plain).toMatchObject({ repeat: null, dueAt: '2026-11-14T22:00:00.000Z' });
+    expect(repo.complete(t.id).completedAt).not.toBeNull();
+    expect(repo.list('completed')).toHaveLength(1);
+  });
+});

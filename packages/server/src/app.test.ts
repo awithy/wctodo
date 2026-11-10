@@ -60,10 +60,36 @@ describe('API', () => {
     expect(res.statusCode).toBe(404);
   });
 
+  it('completes and skips repeating todos', async () => {
+    const t = await create({
+      title: 'Trash',
+      dueAt: '2026-11-15T09:00:00+11:00',
+      repeat: { unit: 'week', tz: 'Australia/Sydney' },
+    });
+    let res = await app.inject({ method: 'POST', url: `/api/todos/${t.id}/skip` });
+    const skipped = res.json<Todo>();
+    expect(skipped).toMatchObject({ id: t.id, completedAt: null });
+    expect(Date.parse(skipped.dueAt!)).toBeGreaterThan(Date.now());
+    expect(skipped).not.toHaveProperty('repeatStart');
+
+    res = await app.inject({ method: 'POST', url: `/api/todos/${t.id}/complete` });
+    expect(res.json<Todo>().completedAt).toBeNull();
+    res = await app.inject({ method: 'GET', url: '/api/todos?status=completed' });
+    expect(res.json<Todo[]>().map((c) => c.title)).toEqual(['Trash']);
+
+    res = await app.inject({
+      method: 'PATCH',
+      url: `/api/todos/${t.id}`,
+      payload: { dueAt: null },
+    });
+    expect(res.statusCode).toBe(400);
+  });
+
   it('returns 400 for invalid input', async () => {
     for (const [method, url, payload] of [
       ['POST', '/api/todos', { title: '' }],
       ['POST', '/api/todos', { title: 'x', priority: 'urgent' }],
+      ['POST', '/api/todos', { title: 'x', repeat: { unit: 'week', tz: 'Nowhere/Land' } }],
       ['GET', '/api/todos?status=nope', undefined],
       ['GET', '/api/todos/abc', undefined],
     ] as const) {

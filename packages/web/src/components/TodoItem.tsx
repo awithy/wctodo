@@ -1,7 +1,7 @@
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { formatRelative, type ServerSettings, type Todo } from '@wctodo/shared';
-import { DueBadge, PriorityBadge } from './Badges';
+import { DueBadge, PriorityBadge, RepeatBadge } from './Badges';
 
 interface Props {
   todo: Todo;
@@ -57,6 +57,7 @@ export function TodoItem({ todo, sortable, now, settings, onToggle, onOpen }: Pr
       </button>
       <span className="todo-meta">
         <PriorityBadge priority={todo.priority} />
+        {todo.repeat && <RepeatBadge repeat={todo.repeat} />}
         {done ? (
           <span className="badge due due-none">done {formatRelative(todo.completedAt!, now)}</span>
         ) : (

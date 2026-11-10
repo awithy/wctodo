@@ -3,7 +3,8 @@ import { PRIORITIES, type Priority, type Todo, type UpdateTodoInput } from '@wct
 import { Command, InvalidArgumentError, Option } from 'commander';
 import { createClient, type Client } from './client';
 import { configPath, loadConfig, type CliConfig } from './config';
-import { formatTodoDetail, formatTodoLine, formatTodoTable } from './output';
+import { formatNextDue, formatTodoDetail, formatTodoLine, formatTodoTable } from './output';
+import { parseRepeat } from './repeat';
 import { parseWhen } from './when';
 
 const program = new Command()
@@ -23,7 +24,7 @@ const parseId = (value: string) => {
   if (!Number.isInteger(n) || n < 1) throw new InvalidArgumentError('Expected a todo id.');
   return n;
 };
-// --due/--before/--every can mean "clear" (null), which commander can't carry through a custom
+// --due/--before/--every/--repeat can mean "clear" (null), which commander can't carry through a custom
 // option parser, so they're kept as strings and converted here.
 const toHours = (value: string | undefined, flag: string) => {
   if (value === undefined) return undefined;
@@ -36,15 +37,20 @@ const toHours = (value: string | undefined, flag: string) => {
 };
 const toDue = (value: string | undefined) => (value === undefined ? undefined : parseWhen(value));
 
+const toRepeat = (value: string | undefined) =>
+  value === undefined ? undefined : parseRepeat(value);
+
 interface NotifyFlags {
   due?: string;
   before?: string;
   every?: string;
+  repeat?: string;
 }
 const notifyInput = (opts: NotifyFlags) => ({
   dueAt: toDue(opts.due),
   notifyBeforeHours: toHours(opts.before, '--before'),
   notifyEveryHours: toHours(opts.every, '--every'),
+  repeat: toRepeat(opts.repeat),
 });
 
 const parsePosition = (value: string) => {
@@ -58,6 +64,9 @@ const priorityOption = () =>
 const dueHelp = 'due date: 2026-11-20, "2026-11-20 14:30", tomorrow, "fri 17:00", +3d, +4h, none';
 const beforeHelp = 'start notifying this many hours before due ("default" for server default)';
 const everyHelp = 'repeat notifications every N hours, 0 = off ("default" for server default)';
+const repeatHelp =
+  'repeat the todo: daily, weekly, monthly, sun, "mon,thu", weekdays, "every 2 weeks", ' +
+  '"every 30 days after done", none';
 
 const print = (json: boolean | undefined, data: unknown, text: () => string) =>
   console.log(json ? JSON.stringify(data, null, 2) : text());
@@ -85,6 +94,7 @@ program
   .addOption(priorityOption())
   .option('--before <hours>', beforeHelp)
   .option('--every <hours>', everyHelp)
+  .option('-r, --repeat <rule>', `${repeatHelp} (without --due, starts at the next 09:00)`)
   .option('--at <position>', 'insert at this position instead of the end', parsePosition)
   .option('--json', 'output JSON')
   .action(
@@ -124,6 +134,7 @@ program
   .addOption(priorityOption())
   .option('--before <hours>', beforeHelp)
   .option('--every <hours>', everyHelp)
+  .option('-r, --repeat <rule>', repeatHelp)
   .option('--json', 'output JSON')
   .action(
     async (
@@ -150,7 +161,25 @@ program
   .argument('<ids...>', 'todo ids', (v, prev: number[] = []) => [...prev, parseId(v)])
   .action(async (ids: number[]) => {
     const api = client();
-    for (const id of ids) console.log(`Completed ${formatTodoLine(await api.complete(id))}`);
+    for (const id of ids) {
+      const todo = await api.complete(id);
+      // Repeating todos stay open with their next due date.
+      console.log(
+        `Completed ${formatTodoLine(todo)}${todo.completedAt ? '' : formatNextDue(todo)}`,
+      );
+    }
+  });
+
+program
+  .command('skip')
+  .description('move repeating todos on to their next due date without completing them')
+  .argument('<ids...>', 'todo ids', (v, prev: number[] = []) => [...prev, parseId(v)])
+  .action(async (ids: number[]) => {
+    const api = client();
+    for (const id of ids) {
+      const todo = await api.skip(id);
+      console.log(`Skipped ${formatTodoLine(todo)}${formatNextDue(todo)}`);
+    }
   });
 
 program

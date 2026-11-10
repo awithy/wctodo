@@ -1,15 +1,18 @@
 import {
   createTodoSchema,
+  firstDue,
+  nextDue,
   updateTodoSchema,
   type CreateTodoInput,
   type DueState,
   type Priority,
+  type Repeat,
   type Todo,
   type TodoStatus,
   type UpdateTodoInput,
 } from '@wctodo/shared';
 import type { DB } from './db';
-import { conflict, notFound } from './errors';
+import { badRequest, conflict, notFound } from './errors';
 
 interface TodoRow {
   id: number;
@@ -20,6 +23,8 @@ interface TodoRow {
   position: number;
   notify_before_hours: number | null;
   notify_every_hours: number | null;
+  repeat: string | null;
+  repeat_start: string | null;
   completed_at: string | null;
   last_notified_at: string | null;
   last_notified_state: DueState | null;
@@ -30,6 +35,8 @@ interface TodoRow {
 /** Server-internal view of a todo, including notification bookkeeping. */
 export interface TodoRecord extends Todo {
   lastNotifiedState: DueState | null;
+  /** First due date of the repeat series, which fixed schedules count from. */
+  repeatStart: string | null;
 }
 
 const toRecord = (r: TodoRow): TodoRecord => ({
@@ -41,14 +48,17 @@ const toRecord = (r: TodoRow): TodoRecord => ({
   position: r.position,
   notifyBeforeHours: r.notify_before_hours,
   notifyEveryHours: r.notify_every_hours,
+  repeat: r.repeat ? (JSON.parse(r.repeat) as Repeat) : null,
   completedAt: r.completed_at,
   lastNotifiedAt: r.last_notified_at,
   lastNotifiedState: r.last_notified_state,
+  repeatStart: r.repeat_start,
   createdAt: r.created_at,
   updatedAt: r.updated_at,
 });
 
-export const toTodo = ({ lastNotifiedState: _, ...todo }: TodoRecord): Todo => todo;
+export const toTodo = ({ lastNotifiedState: _, repeatStart: __, ...todo }: TodoRecord): Todo =>
+  todo;
 
 const ORDER_OPEN = 'position ASC, id ASC';
 const ORDER_COMPLETED = 'completed_at DESC, id DESC';
@@ -94,23 +104,28 @@ export class TodoRepo {
 
   create(input: CreateTodoInput): TodoRecord {
     const data = createTodoSchema.parse(input);
-    const ts = this.now().toISOString();
+    const now = this.now();
+    const ts = now.toISOString();
+    const repeat = data.repeat ?? null;
+    const dueAt = data.dueAt ?? (repeat && firstDue(repeat, now).toISOString());
     return this.db.transaction(() => {
       const { lastInsertRowid } = this.db
         .prepare(
           `INSERT INTO todos (title, detail, due_at, priority, position,
-             notify_before_hours, notify_every_hours, created_at, updated_at)
+             notify_before_hours, notify_every_hours, repeat, repeat_start, created_at, updated_at)
            VALUES (@title, @detail, @dueAt, @priority, @position,
-             @notifyBeforeHours, @notifyEveryHours, @ts, @ts)`,
+             @notifyBeforeHours, @notifyEveryHours, @repeat, @repeatStart, @ts, @ts)`,
         )
         .run({
           title: data.title,
           detail: data.detail ?? null,
-          dueAt: data.dueAt ?? null,
+          dueAt,
           priority: data.priority ?? 'medium',
           position: this.nextPosition(),
           notifyBeforeHours: data.notifyBeforeHours ?? null,
           notifyEveryHours: data.notifyEveryHours ?? null,
+          repeat: repeat && JSON.stringify(repeat),
+          repeatStart: repeat && dueAt,
           ts,
         });
       const id = Number(lastInsertRowid);
@@ -130,14 +145,23 @@ export class TodoRepo {
       if (data.notifyBeforeHours !== undefined)
         columns.notify_before_hours = data.notifyBeforeHours;
       if (data.notifyEveryHours !== undefined) columns.notify_every_hours = data.notifyEveryHours;
-      if (data.dueAt !== undefined) {
-        columns.due_at = data.dueAt;
-        // A new due date starts a fresh notification cycle.
-        if (data.dueAt !== existing.dueAt) {
-          columns.last_notified_at = null;
-          columns.last_notified_state = null;
-        }
+
+      const repeat = data.repeat !== undefined ? data.repeat : existing.repeat;
+      const repeatChanged = JSON.stringify(repeat) !== JSON.stringify(existing.repeat);
+      let dueAt = data.dueAt !== undefined ? data.dueAt : existing.dueAt;
+      if (repeat && !dueAt) {
+        if (data.dueAt === null) throw badRequest('A repeating todo needs a due date');
+        dueAt = firstDue(repeat, this.now()).toISOString();
       }
+      if (dueAt !== existing.dueAt) {
+        columns.due_at = dueAt;
+        // A new due date starts a fresh notification cycle.
+        columns.last_notified_at = null;
+        columns.last_notified_state = null;
+      }
+      if (repeatChanged) columns.repeat = repeat && JSON.stringify(repeat);
+      // Setting the due date or the rule by hand starts the series again from that date.
+      if (repeatChanged || dueAt !== existing.dueAt) columns.repeat_start = repeat && dueAt;
       if (Object.keys(columns).length === 0) return existing;
       columns.updated_at = this.now().toISOString();
       const assignments = Object.keys(columns)
@@ -160,11 +184,37 @@ export class TodoRepo {
     return this.db.transaction(() => {
       const todo = this.get(id);
       if (todo.completedAt) return todo;
-      const ts = this.now().toISOString();
+      const now = this.now();
+      const ts = now.toISOString();
+      if (todo.repeat) {
+        // Record this occurrence as a separate completed todo, then roll on to the next one.
+        this.db
+          .prepare(
+            `INSERT INTO todos (title, detail, due_at, priority, position,
+               notify_before_hours, notify_every_hours, completed_at, created_at, updated_at)
+             SELECT title, detail, due_at, priority, position,
+               notify_before_hours, notify_every_hours, @ts, @ts, @ts
+             FROM todos WHERE id = @id`,
+          )
+          .run({ ts, id });
+        this.advance(todo, now);
+        return this.get(id);
+      }
       this.db
         .prepare('UPDATE todos SET completed_at = ?, updated_at = ? WHERE id = ?')
         .run(ts, ts, id);
       this.compact();
+      return this.get(id);
+    })();
+  }
+
+  /** Move a repeating todo on to its next due date without recording a completion. */
+  skip(id: number): TodoRecord {
+    return this.db.transaction(() => {
+      const todo = this.get(id);
+      if (todo.completedAt) throw conflict('Completed todos cannot be skipped');
+      if (!todo.repeat) throw conflict('Only repeating todos can be skipped');
+      this.advance(todo, this.now());
       return this.get(id);
     })();
   }
@@ -208,6 +258,20 @@ export class TodoRepo {
       )
       .all()
       .map(toRecord);
+  }
+
+  /** Roll a repeating todo on to its next due date. Like a new todo, it goes to the end of the list. */
+  private advance(todo: TodoRecord, now: Date): void {
+    const due = todo.dueAt ? new Date(todo.dueAt) : now;
+    const start = todo.repeatStart ? new Date(todo.repeatStart) : due;
+    const next = nextDue(todo.repeat!, start, due, now);
+    this.db
+      .prepare(
+        `UPDATE todos SET due_at = ?, last_notified_at = NULL, last_notified_state = NULL,
+           updated_at = ? WHERE id = ?`,
+      )
+      .run(next.toISOString(), now.toISOString(), todo.id);
+    this.placeAt(todo.id, Number.MAX_SAFE_INTEGER);
   }
 
   private nextPosition(): number {

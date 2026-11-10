@@ -1,7 +1,11 @@
 import {
   PRIORITIES,
+  REPEAT_UNITS,
   type CreateTodoInput,
   type Priority,
+  type Repeat,
+  type RepeatFrom,
+  type RepeatUnit,
   type ServerSettings,
   type Todo,
 } from '@wctodo/shared';
@@ -17,11 +21,18 @@ interface Props {
   onSave: (input: CreateTodoInput) => Promise<void>;
   onDelete: (todo: Todo) => void;
   onToggle: (todo: Todo) => void;
+  onSkip: (todo: Todo) => void;
   onClose: () => void;
 }
 
 const hoursToInput = (h: number | null | undefined) => (h == null ? '' : String(h));
 const inputToHours = (s: string) => (s.trim() === '' ? null : Number(s));
+
+// Monday first, as day numbers (0 = Sunday).
+const WEEKDAYS = [1, 2, 3, 4, 5, 6, 0].map((day) => ({
+  day,
+  label: new Date(2026, 10, 15 + day).toLocaleDateString(undefined, { weekday: 'short' }),
+}));
 
 export function TodoEditor({
   target,
@@ -30,6 +41,7 @@ export function TodoEditor({
   onSave,
   onDelete,
   onToggle,
+  onSkip,
   onClose,
 }: Props) {
   const todo = target.mode === 'edit' ? target.todo : null;
@@ -42,6 +54,27 @@ export function TodoEditor({
   const [priority, setPriority] = useState<Priority>(todo?.priority ?? 'medium');
   const [before, setBefore] = useState(hoursToInput(todo?.notifyBeforeHours));
   const [every, setEvery] = useState(hoursToInput(todo?.notifyEveryHours));
+  const [repeatUnit, setRepeatUnit] = useState<RepeatUnit | ''>(todo?.repeat?.unit ?? '');
+  const [repeatInterval, setRepeatInterval] = useState(String(todo?.repeat?.interval ?? 1));
+  const [repeatFrom, setRepeatFrom] = useState<RepeatFrom>(todo?.repeat?.from ?? 'schedule');
+  const [weekdays, setWeekdays] = useState<number[]>(todo?.repeat?.weekdays ?? []);
+  const plural = Number(repeatInterval) === 1 ? '' : 's';
+  const pickDays = repeatUnit === 'week' && repeatFrom === 'schedule';
+
+  const toggleWeekday = (day: number) =>
+    setWeekdays((days) => (days.includes(day) ? days.filter((d) => d !== day) : [...days, day]));
+
+  const buildRepeat = (): Repeat | null =>
+    repeatUnit
+      ? {
+          unit: repeatUnit,
+          interval: Number(repeatInterval) || 1,
+          weekdays: pickDays && weekdays.length ? weekdays : undefined,
+          from: repeatFrom,
+          // Keep the zone a rule was set up in; new rules use this browser's.
+          tz: todo?.repeat?.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+        }
+      : null;
 
   useEffect(() => {
     dialog.current?.showModal();
@@ -60,6 +93,7 @@ export function TodoEditor({
         priority,
         notifyBeforeHours: inputToHours(before),
         notifyEveryHours: inputToHours(every),
+        repeat: buildRepeat(),
       });
     } finally {
       setSaving(false);
@@ -116,8 +150,78 @@ export function TodoEditor({
           </label>
         </div>
 
-        <fieldset disabled={!due}>
-          <legend>Notifications{!due && ' (set a due date first)'}</legend>
+        <fieldset>
+          <legend>Repeat</legend>
+          <div className="row">
+            <label>
+              Repeats
+              <span className="with-clear">
+                {repeatUnit && (
+                  <input
+                    type="number"
+                    className="interval"
+                    min={1}
+                    max={999}
+                    value={repeatInterval}
+                    onChange={(e) => setRepeatInterval(e.target.value)}
+                    aria-label="Repeat interval"
+                    required
+                  />
+                )}
+                <select
+                  aria-label="Repeat unit"
+                  value={repeatUnit}
+                  onChange={(e) => setRepeatUnit(e.target.value as RepeatUnit | '')}
+                >
+                  <option value="">never</option>
+                  {REPEAT_UNITS.map((u) => (
+                    <option key={u} value={u}>
+                      {repeatUnit ? `${u}${plural}` : `every ${u}`}
+                    </option>
+                  ))}
+                </select>
+              </span>
+            </label>
+            {repeatUnit && (
+              <label>
+                Counting from
+                <select
+                  value={repeatFrom}
+                  onChange={(e) => setRepeatFrom(e.target.value as RepeatFrom)}
+                >
+                  <option value="schedule">the due date</option>
+                  <option value="completion">when completed</option>
+                </select>
+              </label>
+            )}
+          </div>
+          {pickDays && (
+            <div className="weekdays" role="group" aria-label="Repeat on">
+              {WEEKDAYS.map(({ day, label }) => (
+                <button
+                  key={day}
+                  type="button"
+                  aria-pressed={weekdays.includes(day)}
+                  onClick={() => toggleWeekday(day)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+          {repeatUnit && (
+            <p className="hint">
+              {pickDays &&
+                !weekdays.length &&
+                'Pick days, or it repeats on the due date’s weekday. '}
+              {!due && 'Without a due date, it starts at the next 09:00. '}
+              Completing it moves it to its next due date.
+            </p>
+          )}
+        </fieldset>
+
+        <fieldset disabled={!due && !repeatUnit}>
+          <legend>Notifications{!due && !repeatUnit && ' (set a due date first)'}</legend>
           <div className="row">
             <label>
               Start notifying (hours before due)
@@ -167,6 +271,15 @@ export function TodoEditor({
               <button type="button" onClick={() => onToggle(todo)}>
                 {todo.completedAt ? 'Reopen' : 'Complete'}
               </button>
+              {todo.repeat && !todo.completedAt && (
+                <button
+                  type="button"
+                  onClick={() => onSkip(todo)}
+                  title="Move on to the next due date without completing"
+                >
+                  Skip
+                </button>
+              )}
             </>
           )}
           <span className="spacer" />

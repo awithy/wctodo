@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { repeatSchema, type Repeat } from './repeat';
 
 export const PRIORITIES = ['critical', 'high', 'medium', 'low'] as const;
 export const prioritySchema = z.enum(PRIORITIES);
@@ -21,6 +22,8 @@ export interface Todo {
   notifyBeforeHours: number | null;
   /** Hours between repeat notifications. Null means use the server default, 0 disables. */
   notifyEveryHours: number | null;
+  /** Repeating todos roll forward to their next due date when completed. Requires a due date. */
+  repeat: Repeat | null;
   completedAt: string | null;
   lastNotifiedAt: string | null;
   createdAt: string;
@@ -47,6 +50,7 @@ const dueAt = z.iso
   .nullable();
 const hours = z.number().min(0).max(MAX_HOURS).nullable();
 const position = z.number().int().min(1);
+const repeat = repeatSchema.nullable();
 
 export const createTodoSchema = z.object({
   title,
@@ -55,6 +59,8 @@ export const createTodoSchema = z.object({
   priority: prioritySchema.optional(),
   notifyBeforeHours: hours.optional(),
   notifyEveryHours: hours.optional(),
+  /** Without a due date, the first one is picked from the schedule. */
+  repeat: repeat.optional(),
   /** Insert at this position; defaults to the end of the list. */
   position: position.optional(),
 });
@@ -68,6 +74,7 @@ export const updateTodoSchema = z
     priority: prioritySchema,
     notifyBeforeHours: hours,
     notifyEveryHours: hours,
+    repeat,
   })
   .partial()
   .strict();

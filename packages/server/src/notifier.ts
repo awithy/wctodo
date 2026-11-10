@@ -1,4 +1,5 @@
 import {
+  describeRepeat,
   effectiveNotifyEveryHours,
   formatRelative,
   getDueState,
@@ -46,6 +47,7 @@ export function buildMessage(
   const due = new Date(todo.dueAt!);
   const when = due.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   const lines = [`Due ${when} (${formatRelative(todo.dueAt!, now)})`, `Priority: ${todo.priority}`];
+  if (todo.repeat) lines.push(`Repeats ${describeRepeat(todo.repeat)}`);
   if (todo.detail) {
     const detail = todo.detail.length > 500 ? `${todo.detail.slice(0, 500)}…` : todo.detail;
     lines.push('', detail);

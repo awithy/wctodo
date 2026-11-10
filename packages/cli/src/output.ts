@@ -1,5 +1,6 @@
 import { styleText } from 'node:util';
 import {
+  describeRepeat,
   effectiveNotifyBeforeHours,
   effectiveNotifyEveryHours,
   formatRelative,
@@ -56,6 +57,7 @@ export function formatTodoTable(todos: Todo[], settings: ServerSettings, now: Da
       ? style('gray', `done ${formatRelative(t.completedAt, now)}`)
       : dueText(t, settings, now),
     (t.completedAt ? style('strikethrough', t.title) : t.title) +
+      (t.repeat ? style('cyan', ' ↻') : '') +
       (t.detail ? style('gray', ' +') : ''),
   ]);
   const widths = header.map((h, i) => Math.max(h.length, ...rows.map((r) => visibleLength(r[i]!))));
@@ -66,6 +68,11 @@ export function formatTodoTable(todos: Todo[], settings: ServerSettings, now: Da
 
 export function formatTodoLine(todo: Todo): string {
   return `#${todo.id} ${todo.title}`;
+}
+
+/** ", next due Sun 22 Nov, 09:00" for a repeating todo that rolled forward. */
+export function formatNextDue(todo: Todo): string {
+  return todo.dueAt ? `, next due ${formatDate(todo.dueAt)}` : '';
 }
 
 export function formatTodoDetail(todo: Todo, settings: ServerSettings, now: Date): string {
@@ -83,6 +90,12 @@ export function formatTodoDetail(todo: Todo, settings: ServerSettings, now: Date
     ],
     ['Priority', style(PRIORITY_STYLE[todo.priority], todo.priority)],
     ['Due', todo.dueAt ? dueText(todo, settings, now) : style('gray', 'none')],
+    [
+      'Repeats',
+      todo.repeat
+        ? `${describeRepeat(todo.repeat)}${style('gray', ` (${todo.repeat.tz})`)}`
+        : style('gray', 'no'),
+    ],
     [
       'Notify',
       every <= 0

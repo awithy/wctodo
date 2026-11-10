@@ -1,4 +1,11 @@
-import { formatRelative, getDueState, type Priority, type Todo } from '@wctodo/shared';
+import {
+  describeRepeat,
+  formatRelative,
+  getDueState,
+  type Priority,
+  type Repeat,
+  type Todo,
+} from '@wctodo/shared';
 import { formatDue } from '../format';
 
 export function PriorityBadge({ priority }: { priority: Priority }) {
@@ -20,6 +27,14 @@ export function DueBadge({
     <span className={`badge due due-${state}`} title={formatDue(todo.dueAt)}>
       {state === 'overdue' ? 'overdue ' : 'due '}
       {formatRelative(todo.dueAt, now)}
+    </span>
+  );
+}
+
+export function RepeatBadge({ repeat }: { repeat: Repeat }) {
+  return (
+    <span className="badge repeat" title={`Repeats ${describeRepeat(repeat)} (${repeat.tz})`}>
+      ↻ {describeRepeat(repeat)}
     </span>
   );
 }

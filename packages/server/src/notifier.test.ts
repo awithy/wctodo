@@ -18,6 +18,8 @@ const todo = (over: Partial<TodoRecord> = {}): TodoRecord => ({
   position: 1,
   notifyBeforeHours: null,
   notifyEveryHours: null,
+  repeat: null,
+  repeatStart: null,
   completedAt: null,
   lastNotifiedAt: null,
   lastNotifiedState: null,

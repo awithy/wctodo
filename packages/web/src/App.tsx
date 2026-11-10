@@ -125,6 +125,11 @@ export function App() {
   const handleToggle = (todo: Todo) =>
     void mutate(() => (todo.completedAt ? api.reopen(todo.id) : api.complete(todo.id)));
 
+  const handleSkip = (todo: Todo) => {
+    setEditing(null);
+    void mutate(() => api.skip(todo.id));
+  };
+
   return (
     <div className="app">
       <header className="header">
@@ -183,6 +188,7 @@ export function App() {
             setEditing(null);
             handleToggle(todo);
           }}
+          onSkip={handleSkip}
           onClose={() => setEditing(null)}
         />
       )}

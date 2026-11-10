@@ -26,6 +26,11 @@ const migrations: string[] = [
   CREATE INDEX todos_open_position ON todos (position) WHERE completed_at IS NULL;
   CREATE INDEX todos_completed_at ON todos (completed_at) WHERE completed_at IS NOT NULL;
   `,
+  // repeat: JSON rule. repeat_start: first occurrence of the series, which fixed schedules count from.
+  `
+  ALTER TABLE todos ADD COLUMN repeat TEXT;
+  ALTER TABLE todos ADD COLUMN repeat_start TEXT;
+  `,
 ];
 
 export function openDatabase(path: string): DB {

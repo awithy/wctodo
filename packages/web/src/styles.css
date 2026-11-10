@@ -417,3 +417,37 @@ button.icon:hover {
     display: none;
   }
 }
+
+.repeat {
+  color: var(--ok);
+  border-color: color-mix(in srgb, var(--ok) 40%, transparent);
+}
+
+.editor input.interval {
+  width: 5rem;
+  flex: none;
+}
+
+.weekdays {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.6rem;
+}
+
+.weekdays button {
+  padding: 0.3rem 0.6rem;
+  font-size: 0.85rem;
+}
+
+.weekdays button[aria-pressed='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.hint {
+  margin: 0.6rem 0 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}

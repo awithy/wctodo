@@ -79,6 +79,8 @@ export async function buildApp({ repo, settings, send, webDist, logger = false }
     toTodo(repo.reopen(idParams.parse(req.params).id)),
   );
 
+  app.post('/api/todos/:id/skip', async (req) => toTodo(repo.skip(idParams.parse(req.params).id)));
+
   app.post('/api/todos/:id/move', async (req) => {
     const { id } = idParams.parse(req.params);
     const { position } = moveTodoSchema.parse(req.body);
