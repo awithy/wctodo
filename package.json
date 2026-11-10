@@ -1,0 +1,33 @@
+{
+  "name": "wctodo",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.9.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @wctodo/server --filter @wctodo/web dev",
+    "build": "pnpm --filter @wctodo/web build && pnpm --filter @wctodo/server build && pnpm --filter @wctodo/cli build",
+    "start": "pnpm --filter @wctodo/server start",
+    "cli": "pnpm --silent --filter @wctodo/cli exec tsx src/index.ts",
+    "cli:install": "pnpm --filter @wctodo/cli build && install -D -m 755 packages/cli/dist/wctodo.js \"${WCTODO_BIN_DIR:-$HOME/.local/bin}/wctodo\"",
+    "test": "vitest run",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^24.0.0",
+    "eslint": "^10.14.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.14.0",
+    "prettier": "^3.9.10",
+    "tsx": "^4.23.15",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "~8.72.1",
+    "vitest": "^5.1.0"
+  }
+}

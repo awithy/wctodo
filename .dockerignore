@@ -1,0 +1,9 @@
+**/node_modules
+**/dist
+data
+.git
+.env
+*.db
+*.db-*
+Dockerfile
+compose.yaml

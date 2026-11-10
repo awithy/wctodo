@@ -1,0 +1,21 @@
+services:
+  wctodo:
+    build: .
+    image: wctodo:latest
+    restart: unless-stopped
+    # Published on the host's loopback only; the reverse proxy handles TLS and mTLS.
+    ports:
+      - '127.0.0.1:${WCTODO_PORT:-8080}:8080'
+    env_file:
+      - path: .env
+        required: false
+    # Container-specific values; these take precedence over .env.
+    environment:
+      HOST: 0.0.0.0
+      PORT: 8080
+      DB_PATH: /data/wctodo.db
+    volumes:
+      - wctodo-data:/data
+
+volumes:
+  wctodo-data:

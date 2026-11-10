@@ -1,0 +1,18 @@
+{
+  "name": "@wctodo/cli",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "wctodo": "dist/wctodo.js"
+  },
+  "scripts": {
+    "build": "esbuild src/index.ts --bundle --platform=node --format=esm --target=node24 --outfile=dist/wctodo.js --banner:js=\"#!/usr/bin/env node\nimport { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\" && chmod +x dist/wctodo.js",
+    "typecheck": "tsc -p ."
+  },
+  "devDependencies": {
+    "@wctodo/shared": "workspace:*",
+    "commander": "^15.1.0",
+    "esbuild": "^0.28.2",
+    "undici": "^8.12.4"
+  }
+}

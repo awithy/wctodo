@@ -1,0 +1,170 @@
+# wctodo
+
+A personal, single-user todo tracker: a web app (dark mode only), a CLI, and ntfy reminders for todos
+that are nearly due or overdue.
+
+There is no built-in authentication. The server listens on `127.0.0.1` and expects a reverse proxy in
+front of it to terminate TLS and enforce mTLS. **Anything that can reach the server port directly has
+full access.**
+
+## Layout
+
+pnpm workspace, Node 24, TypeScript:
+
+| Package           | What                                                                                           |
+| ----------------- | ---------------------------------------------------------------------------------------------- |
+| `packages/shared` | Todo types, zod schemas, due-date logic. Bundled into the others, never built on its own.      |
+| `packages/server` | Fastify API, SQLite (`better-sqlite3`), notification scheduler. Also serves the built web app. |
+| `packages/web`    | React + Vite single-page app.                                                                  |
+| `packages/cli`    | `wctodo` command-line client.                                                                  |
+
+The server and CLI are bundled with esbuild into single files. That's why the server's only runtime
+`dependency` is `better-sqlite3` (a native module) and everything else is a `devDependency`.
+
+## Development
+
+```sh
+pnpm install
+cp .env.example .env      # optional; set NTFY_TOPIC to get notifications
+pnpm dev                  # API on :8080 (watch mode) + Vite on :5173 (proxies /api)
+```
+
+Open http://127.0.0.1:5173. Use the CLI against the dev server without mTLS:
+
+```sh
+pnpm cli ls
+pnpm cli add Buy milk --due tomorrow
+```
+
+Other scripts: `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm format`, `pnpm build`, `pnpm start`
+(runs the built server, which serves `packages/web/dist`).
+
+## Todos
+
+| Field             | Notes                                                                                      |
+| ----------------- | ------------------------------------------------------------------------------------------ |
+| id                | Integer, used by the CLI.                                                                  |
+| title             | Required, up to 200 characters.                                                            |
+| detail            | Optional plain text.                                                                       |
+| dueAt             | Optional date and time, stored in UTC.                                                     |
+| priority          | `critical`, `high`, `medium` (default), `low`.                                             |
+| position          | Manual "do next" order of open todos (1 = next). New todos go to the end.                  |
+| notifyBeforeHours | Optional override: start notifying this long before due.                                   |
+| notifyEveryHours  | Optional override: repeat interval while due soon or overdue. `0` turns notifications off. |
+| completedAt       | Set when completed. Completed todos drop out of the order; reopening puts them last.       |
+
+## Notifications
+
+When `NTFY_TOPIC` is set, the server checks open todos with a due date every `NOTIFY_CHECK_SECONDS` and
+publishes to ntfy:
+
+- **Due soon:** once a todo is within `notifyBeforeHours` of its due date (default
+  `NOTIFY_BEFORE_HOURS`, 24h).
+- **Overdue:** immediately when the due date passes, at a higher ntfy priority.
+- **Repeats:** every `notifyEveryHours` (default `NOTIFY_EVERY_HOURS`, 4h) for as long as the todo
+  stays due soon or overdue.
+
+ntfy priority follows the todo priority (critical 5, high 4, medium 3, low 2) and goes up by one when
+overdue. Changing a todo's due date starts a fresh cycle. If ntfy can't be reached, the notification
+is retried on the next check. If `PUBLIC_URL` is set, tapping a notification opens that todo in the web
+app.
+
+To check your ntfy setup, run `wctodo notify-test`.
+
+## Server configuration
+
+Set these as environment variables. A `.env` file is read by `pnpm dev`, `pnpm start` and docker
+compose. See [`.env.example`](.env.example).
+
+| Variable               | Default             | Notes                                                                                  |
+| ---------------------- | ------------------- | -------------------------------------------------------------------------------------- |
+| `HOST`                 | `127.0.0.1`         | Docker uses `0.0.0.0` inside the container.                                            |
+| `PORT`                 | `8080`              |                                                                                        |
+| `DB_PATH`              | `./data/wctodo.db`  | Relative to `packages/server` under `pnpm dev`/`start`. Docker uses `/data/wctodo.db`. |
+| `WEB_DIST`             | `packages/web/dist` | Built web app to serve.                                                                |
+| `TZ`                   | system              | Used to format due dates in notifications.                                             |
+| `NTFY_URL`             | `https://ntfy.sh`   |                                                                                        |
+| `NTFY_TOPIC`           | —                   | Notifications are off unless set.                                                      |
+| `NTFY_TOKEN`           | —                   | Sent as `Authorization: Bearer …`.                                                     |
+| `NOTIFY_BEFORE_HOURS`  | `24`                |                                                                                        |
+| `NOTIFY_EVERY_HOURS`   | `4`                 | `0` disables notifications by default.                                                 |
+| `NOTIFY_CHECK_SECONDS` | `60`                |                                                                                        |
+| `PUBLIC_URL`           | —                   | e.g. `https://todo.example.com`, for notification links.                               |
+| `LOG_LEVEL`            | `info`              |                                                                                        |
+
+## CLI
+
+Install the bundled CLI to `~/.local/bin/wctodo` (or `$WCTODO_BIN_DIR`):
+
+```sh
+pnpm cli:install
+```
+
+Configure it in `~/.config/wctodo/config.json` (or `$WCTODO_CONFIG`):
+
+```json
+{
+  "url": "https://todo.example.com",
+  "cert": "~/.config/wctodo/client.crt",
+  "key": "~/.config/wctodo/client.key",
+  "ca": "~/.config/wctodo/ca.crt"
+}
+```
+
+Each setting can also come from a flag (`--url`, `--cert`, `--key`, `--ca`) or an environment variable
+(`WCTODO_URL`, `WCTODO_CERT`, …). Flags take precedence over environment variables, which take
+precedence over the file. With a cert and key configured, every request uses mTLS. Without them the
+CLI makes plain requests, which is what you want for local development. `ca` is optional and only
+needed if the server certificate isn't signed by a public CA. The default URL is
+`http://127.0.0.1:8080`.
+
+```sh
+wctodo ls                                   # open todos in order (-c completed, -a all, --json)
+wctodo add Pay rent --due "fri 17:00" -p high -d "Transfer to landlord"
+wctodo add Call the bank --at 1             # insert at the top
+wctodo show 3
+wctodo edit 3 --due none --every 1 -p critical
+wctodo edit 3 --before default              # back to the server default
+wctodo done 3 4
+wctodo reopen 3
+wctodo move 5 top                           # or a position number, or "bottom"
+wctodo rm 3                                 # asks first; -y to skip
+wctodo notify-test
+wctodo config                               # show effective settings
+```
+
+Due dates accept `2026-11-20`, `"2026-11-20 14:30"`, `today`, `tomorrow`, weekday names (`fri`,
+`"monday 9:30"`), relative offsets (`+30m`, `+4h`, `+3d`, `+1w`), full ISO timestamps, or `none`.
+A date with no time means 09:00 local time.
+
+## Docker
+
+```sh
+docker compose up -d --build
+```
+
+The compose file publishes the port on the host's loopback only (`127.0.0.1:8080`, or set
+`WCTODO_PORT`) and keeps the database on the `wctodo-data` volume. It reads `.env` if present, but
+always uses `HOST`, `PORT` and `DB_PATH` values that suit the container. The image runs as the
+non-root `node` user and has a healthcheck on `/api/health`.
+
+## API
+
+All endpoints are JSON under `/api`.
+
+| Method & path                  | Body / query                                                                              |
+| ------------------------------ | ----------------------------------------------------------------------------------------- |
+| `GET /api/health`              |                                                                                           |
+| `GET /api/settings`            | Server notification defaults and whether ntfy is configured.                              |
+| `GET /api/todos`               | `?status=open` (default, ordered by position) \| `completed` \| `all`                     |
+| `POST /api/todos`              | `{ title, detail?, dueAt?, priority?, notifyBeforeHours?, notifyEveryHours?, position? }` |
+| `GET /api/todos/:id`           |                                                                                           |
+| `PATCH /api/todos/:id`         | Any of the create fields except `position`; `null` clears optional fields.                |
+| `DELETE /api/todos/:id`        |                                                                                           |
+| `POST /api/todos/:id/complete` |                                                                                           |
+| `POST /api/todos/:id/reopen`   |                                                                                           |
+| `POST /api/todos/:id/move`     | `{ position }`, 1-based and clamped to the list.                                          |
+| `POST /api/notifications/test` | Sends a test notification.                                                                |
+
+`dueAt` must be an ISO 8601 timestamp with a timezone offset or `Z`. Validation errors return `400`
+with a readable `message`.
