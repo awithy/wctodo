@@ -1,7 +1,7 @@
 import { createInterface } from 'node:readline/promises';
 import {
-  overdueFirst,
   PRIORITIES,
+  splitRepeatingLater,
   type Priority,
   type Todo,
   type UpdateTodoInput,
@@ -9,7 +9,13 @@ import {
 import { Command, InvalidArgumentError, Option } from 'commander';
 import { createClient, type Client } from './client';
 import { configPath, loadConfig, type CliConfig } from './config';
-import { formatNextDue, formatTodoDetail, formatTodoLine, formatTodoTable } from './output';
+import {
+  formatHeading,
+  formatNextDue,
+  formatTodoDetail,
+  formatTodoLine,
+  formatTodoTable,
+} from './output';
 import { parseRepeat } from './repeat';
 import { parseWhen } from './when';
 
@@ -80,7 +86,7 @@ const print = (json: boolean | undefined, data: unknown, text: () => string) =>
 program
   .command('list')
   .alias('ls')
-  .description('list open todos in order')
+  .description('list open todos in order, then repeating todos that are not due soon')
   .option('-c, --completed', 'list completed todos instead')
   .option('-a, --all', 'list open and completed todos')
   .option('--json', 'output JSON')
@@ -89,8 +95,12 @@ program
     const status = opts.all ? 'all' : opts.completed ? 'completed' : 'open';
     const [list, settings] = await Promise.all([api.list(status), api.settings()]);
     const now = new Date();
-    const todos = overdueFirst(list, now);
-    print(opts.json, todos, () => formatTodoTable(todos, settings, now));
+    const { current, later } = splitRepeatingLater(list, now, settings.notifyBeforeHours);
+    print(opts.json, [...current, ...later], () => {
+      const table = formatTodoTable(current, settings, now);
+      if (later.length === 0) return table;
+      return `${table}\n\n${formatHeading('Repeating, not due soon')}\n${formatTodoTable(later, settings, now)}`;
+    });
   });
 
 program

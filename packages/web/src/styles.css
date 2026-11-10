@@ -199,6 +199,19 @@ button.icon:hover {
   gap: 0.4rem;
 }
 
+.later {
+  margin-top: 2rem;
+}
+
+.later h2 {
+  margin: 0 0 0.6rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
 .todo {
   display: flex;
   align-items: center;

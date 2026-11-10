@@ -33,6 +33,26 @@ export function getDueState(todo: Todo, now: Date, defaultBeforeHours: number): 
   return now.getTime() >= windowStart ? 'due-soon' : 'upcoming';
 }
 
+/** A repeating todo that isn't due soon or overdue yet. */
+export function isRepeatingLater(todo: Todo, now: Date, defaultBeforeHours: number): boolean {
+  return !!todo.repeat && getDueState(todo, now, defaultBeforeHours) === 'upcoming';
+}
+
+/**
+ * Split todos for display: `current` is the "do next" list, overdue first, and `later` is the repeating
+ * todos that aren't coming up soon, soonest first. A todo moves back to `current` once it's due soon.
+ */
+export function splitRepeatingLater<T extends Todo>(
+  todos: T[],
+  now: Date,
+  defaultBeforeHours: number,
+): { current: T[]; later: T[] } {
+  const later = todos.filter((t) => isRepeatingLater(t, now, defaultBeforeHours));
+  const current = todos.filter((t) => !isRepeatingLater(t, now, defaultBeforeHours));
+  later.sort((a, b) => Date.parse(a.dueAt!) - Date.parse(b.dueAt!));
+  return { current: overdueFirst(current, now), later };
+}
+
 /** Human-friendly relative time, e.g. "in 3h", "2d ago". */
 export function formatRelative(iso: string, now: Date): string {
   const diff = Date.parse(iso) - now.getTime();

@@ -66,6 +66,10 @@ export function formatTodoTable(todos: Todo[], settings: ServerSettings, now: Da
   return [style('bold', line(header)), ...rows.map(line)].join('\n');
 }
 
+export function formatHeading(text: string): string {
+  return style(['bold', 'cyan'], text);
+}
+
 export function formatTodoLine(todo: Todo): string {
   return `#${todo.id} ${todo.title}`;
 }

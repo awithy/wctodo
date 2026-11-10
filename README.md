@@ -55,7 +55,9 @@ Other scripts: `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm format`, `pnpm 
 | completedAt       | Set when completed. Completed todos drop out of the order; reopening puts them last.       |
 
 The web app and `wctodo ls` show overdue todos first, in their "do next" order, followed by the rest.
-This only changes what you see. Positions stay the same, and the API still returns todos by position.
+Repeating todos that aren't due soon (see [Notifications](#notifications)) go in a separate list
+below, soonest first, and move back into the main list once they're due soon. This only changes what
+you see. Positions stay the same, and the API still returns todos by position.
 
 ## Repeating todos
 
@@ -151,7 +153,8 @@ needed if the server certificate isn't signed by a public CA. The default URL is
 `http://127.0.0.1:8080`.
 
 ```sh
-wctodo ls                                   # open todos, overdue first (-c completed, -a all, --json)
+wctodo ls                                   # open todos, overdue first, then repeating ones not due soon
+                                            # (-c completed, -a all, --json)
 wctodo add Pay rent --due "fri 17:00" -p high -d "Transfer to landlord"
 wctodo add Call the bank --at 1             # insert at the top
 wctodo add Take out the trash -r sun        # repeats every Sunday, first due next Sunday 09:00

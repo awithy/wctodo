@@ -1,4 +1,9 @@
-import { overdueFirst, type CreateTodoInput, type ServerSettings, type Todo } from '@wctodo/shared';
+import {
+  splitRepeatingLater,
+  type CreateTodoInput,
+  type ServerSettings,
+  type Todo,
+} from '@wctodo/shared';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from './api';
 import { QuickAdd } from './components/QuickAdd';
@@ -92,6 +97,12 @@ export function App() {
     setEditing(target);
   };
 
+  // Open todos are split into the "do next" list and repeating todos that aren't due soon.
+  const { current, later } =
+    view === 'open'
+      ? splitRepeatingLater(todos, now, settings.notifyBeforeHours)
+      : { current: todos, later: [] };
+
   // The list is shown overdue-first, so work out the move in `todos`, which is in position order.
   const handleReorder = (id: number, overId: number) => {
     const from = todos.findIndex((t) => t.id === id);
@@ -169,7 +180,7 @@ export function App() {
       )}
 
       <TodoList
-        todos={view === 'open' ? overdueFirst(todos, now) : todos}
+        todos={current}
         sortable={view === 'open'}
         now={now}
         settings={settings}
@@ -178,6 +189,22 @@ export function App() {
         onReorder={handleReorder}
         emptyText={view === 'open' ? 'Nothing to do. Nice.' : 'No completed todos yet.'}
       />
+
+      {later.length > 0 && (
+        <section className="later">
+          <h2>Repeating, not due soon</h2>
+          <TodoList
+            todos={later}
+            sortable={false}
+            now={now}
+            settings={settings}
+            onToggle={handleToggle}
+            onOpen={(todo) => openEditor({ mode: 'edit', todo })}
+            onReorder={handleReorder}
+            emptyText=""
+          />
+        </section>
+      )}
 
       {editing && (
         <TodoEditor
