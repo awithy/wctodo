@@ -55,8 +55,9 @@ Other scripts: `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm format`, `pnpm 
 | completedAt       | Set when completed. Completed todos drop out of the order; reopening puts them last.       |
 
 The web app and `wctodo ls` show overdue todos first, in their "do next" order, followed by the rest.
-Repeating todos that aren't due soon (see [Notifications](#notifications)) go in a separate list
-below, soonest first, and move back into the main list once they're due soon. This only changes what
+Repeating todos that aren't due soon (see [Notifications](#notifications)) are listed separately,
+soonest first: on the web app's Repeating tab, and in a second table below the main one in
+`wctodo ls`. They move back into the main list once they're due soon. This only changes what
 you see. Positions stay the same, and the API still returns todos by position.
 
 ## Repeating todos

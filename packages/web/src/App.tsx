@@ -11,7 +11,7 @@ import { TodoEditor, type EditorTarget } from './components/TodoEditor';
 import { TodoList } from './components/TodoList';
 import { useNow } from './useNow';
 
-type View = 'open' | 'completed';
+type View = 'open' | 'repeating' | 'completed';
 
 const DEFAULT_SETTINGS: ServerSettings = {
   notifyBeforeHours: 24,
@@ -19,20 +19,27 @@ const DEFAULT_SETTINGS: ServerSettings = {
   notificationsEnabled: false,
 };
 
+const EMPTY_TEXT: Record<View, string> = {
+  open: 'Nothing to do. Nice.',
+  repeating: 'No repeating todos coming up later. Ones that are due soon are under Open.',
+  completed: 'No completed todos yet.',
+};
+
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
+// Open todos are always loaded, for the tab counts.
 async function loadTodos(view: View) {
-  const [todos, open] = await Promise.all([
-    api.list(view),
-    view === 'open' ? null : api.list('open'),
+  const [open, completed] = await Promise.all([
+    api.list('open'),
+    view === 'completed' ? api.list('completed') : [],
   ]);
-  return { todos, openCount: (open ?? todos).length };
+  return { open, completed };
 }
 
 export function App() {
   const [view, setView] = useState<View>('open');
-  const [todos, setTodos] = useState<Todo[]>([]);
-  const [openCount, setOpenCount] = useState<number | null>(null);
+  const [open, setOpen] = useState<Todo[] | null>(null);
+  const [completed, setCompleted] = useState<Todo[]>([]);
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
   const [editing, setEditing] = useState<EditorTarget | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -46,8 +53,8 @@ export function App() {
     let stale = false;
     loadTodos(view).then((result) => {
       if (stale) return;
-      setTodos(result.todos);
-      setOpenCount(result.openCount);
+      setOpen(result.open);
+      setCompleted(result.completed);
     }, showError);
     return () => {
       stale = true;
@@ -97,21 +104,21 @@ export function App() {
     setEditing(target);
   };
 
-  // Open todos are split into the "do next" list and repeating todos that aren't due soon.
-  const { current, later } =
-    view === 'open'
-      ? splitRepeatingLater(todos, now, settings.notifyBeforeHours)
-      : { current: todos, later: [] };
+  // The Open tab is the "do next" list; repeating todos that aren't due soon have their own tab.
+  const { current, later } = splitRepeatingLater(open ?? [], now, settings.notifyBeforeHours);
+  const shown = { open: current, repeating: later, completed }[view];
 
-  // The list is shown overdue-first, so work out the move in `todos`, which is in position order.
+  // The Open tab is shown overdue-first and without the repeating todos, so work out the move in
+  // `open`, which is in position order.
   const handleReorder = (id: number, overId: number) => {
-    const from = todos.findIndex((t) => t.id === id);
-    const to = todos.findIndex((t) => t.id === overId);
+    if (!open) return;
+    const from = open.findIndex((t) => t.id === id);
+    const to = open.findIndex((t) => t.id === overId);
     if (from < 0 || to < 0 || from === to) return;
-    const next = [...todos];
+    const next = [...open];
     const [moved] = next.splice(from, 1);
     next.splice(to, 0, moved!);
-    setTodos(next);
+    setOpen(next);
     void mutate(() => api.move(id, to + 1));
   };
 
@@ -149,7 +156,14 @@ export function App() {
         <h1>wctodo</h1>
         <nav className="tabs">
           <button className={view === 'open' ? 'active' : ''} onClick={() => setView('open')}>
-            Open{openCount !== null && <span className="count">{openCount}</span>}
+            Open{open && <span className="count">{current.length}</span>}
+          </button>
+          <button
+            className={view === 'repeating' ? 'active' : ''}
+            onClick={() => setView('repeating')}
+            title="Repeating todos that aren't due soon"
+          >
+            Repeating{open && <span className="count">{later.length}</span>}
           </button>
           <button
             className={view === 'completed' ? 'active' : ''}
@@ -180,31 +194,15 @@ export function App() {
       )}
 
       <TodoList
-        todos={current}
+        todos={shown}
         sortable={view === 'open'}
         now={now}
         settings={settings}
         onToggle={handleToggle}
         onOpen={(todo) => openEditor({ mode: 'edit', todo })}
         onReorder={handleReorder}
-        emptyText={view === 'open' ? 'Nothing to do. Nice.' : 'No completed todos yet.'}
+        emptyText={EMPTY_TEXT[view]}
       />
-
-      {later.length > 0 && (
-        <section className="later">
-          <h2>Repeating, not due soon</h2>
-          <TodoList
-            todos={later}
-            sortable={false}
-            now={now}
-            settings={settings}
-            onToggle={handleToggle}
-            onOpen={(todo) => openEditor({ mode: 'edit', todo })}
-            onReorder={handleReorder}
-            emptyText=""
-          />
-        </section>
-      )}
 
       {editing && (
         <TodoEditor
