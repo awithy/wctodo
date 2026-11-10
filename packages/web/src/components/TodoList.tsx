@@ -22,7 +22,8 @@ interface Props {
   settings: ServerSettings;
   onToggle: (todo: Todo) => void;
   onOpen: (todo: Todo) => void;
-  onReorder: (id: number, newIndex: number) => void;
+  /** Move the todo `id` to where `overId` is in the "do next" order. */
+  onReorder: (id: number, overId: number) => void;
   emptyText: string;
 }
 
@@ -37,10 +38,7 @@ export function TodoList({ todos, onReorder, emptyText, ...itemProps }: Props) {
 
   const handleDragEnd = ({ active, over }: DragEndEvent) => {
     if (!over || active.id === over.id) return;
-    onReorder(
-      Number(active.id),
-      todos.findIndex((t) => t.id === over.id),
-    );
+    onReorder(Number(active.id), Number(over.id));
   };
 
   return (

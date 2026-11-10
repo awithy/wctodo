@@ -12,11 +12,23 @@ export function effectiveNotifyEveryHours(todo: Todo, defaultHours: number): num
   return todo.notifyEveryHours ?? defaultHours;
 }
 
+export function isOverdue(todo: Todo, now: Date): boolean {
+  return !todo.completedAt && !!todo.dueAt && now.getTime() >= Date.parse(todo.dueAt);
+}
+
+/**
+ * Move overdue todos to the front, keeping the existing order within each group. This only affects
+ * display; positions are untouched.
+ */
+export function overdueFirst<T extends Todo>(todos: T[], now: Date): T[] {
+  return [...todos.filter((t) => isOverdue(t, now)), ...todos.filter((t) => !isOverdue(t, now))];
+}
+
 /** Classify a todo relative to its due date and its notification window. */
 export function getDueState(todo: Todo, now: Date, defaultBeforeHours: number): DueState {
   if (todo.completedAt || !todo.dueAt) return 'none';
+  if (isOverdue(todo, now)) return 'overdue';
   const due = Date.parse(todo.dueAt);
-  if (now.getTime() >= due) return 'overdue';
   const windowStart = due - effectiveNotifyBeforeHours(todo, defaultBeforeHours) * HOUR_MS;
   return now.getTime() >= windowStart ? 'due-soon' : 'upcoming';
 }

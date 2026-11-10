@@ -54,6 +54,9 @@ Other scripts: `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm format`, `pnpm 
 | repeat            | Optional repeat rule, see [Repeating todos](#repeating-todos). Requires a due date.        |
 | completedAt       | Set when completed. Completed todos drop out of the order; reopening puts them last.       |
 
+The web app and `wctodo ls` show overdue todos first, in their "do next" order, followed by the rest.
+This only changes what you see. Positions stay the same, and the API still returns todos by position.
+
 ## Repeating todos
 
 A todo can repeat on a fixed schedule ("take out the trash every Sunday") or a set time after you
@@ -148,7 +151,7 @@ needed if the server certificate isn't signed by a public CA. The default URL is
 `http://127.0.0.1:8080`.
 
 ```sh
-wctodo ls                                   # open todos in order (-c completed, -a all, --json)
+wctodo ls                                   # open todos, overdue first (-c completed, -a all, --json)
 wctodo add Pay rent --due "fri 17:00" -p high -d "Transfer to landlord"
 wctodo add Call the bank --at 1             # insert at the top
 wctodo add Take out the trash -r sun        # repeats every Sunday, first due next Sunday 09:00

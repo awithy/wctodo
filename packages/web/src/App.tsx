@@ -1,4 +1,4 @@
-import type { CreateTodoInput, ServerSettings, Todo } from '@wctodo/shared';
+import { overdueFirst, type CreateTodoInput, type ServerSettings, type Todo } from '@wctodo/shared';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from './api';
 import { QuickAdd } from './components/QuickAdd';
@@ -92,14 +92,16 @@ export function App() {
     setEditing(target);
   };
 
-  const handleReorder = (id: number, newIndex: number) => {
+  // The list is shown overdue-first, so work out the move in `todos`, which is in position order.
+  const handleReorder = (id: number, overId: number) => {
     const from = todos.findIndex((t) => t.id === id);
-    if (from < 0 || from === newIndex) return;
+    const to = todos.findIndex((t) => t.id === overId);
+    if (from < 0 || to < 0 || from === to) return;
     const next = [...todos];
     const [moved] = next.splice(from, 1);
-    next.splice(newIndex, 0, moved!);
+    next.splice(to, 0, moved!);
     setTodos(next);
-    void mutate(() => api.move(id, newIndex + 1));
+    void mutate(() => api.move(id, to + 1));
   };
 
   const handleSave = async (input: CreateTodoInput) => {
@@ -167,7 +169,7 @@ export function App() {
       )}
 
       <TodoList
-        todos={todos}
+        todos={view === 'open' ? overdueFirst(todos, now) : todos}
         sortable={view === 'open'}
         now={now}
         settings={settings}

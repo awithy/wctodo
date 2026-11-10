@@ -1,5 +1,11 @@
 import { createInterface } from 'node:readline/promises';
-import { PRIORITIES, type Priority, type Todo, type UpdateTodoInput } from '@wctodo/shared';
+import {
+  overdueFirst,
+  PRIORITIES,
+  type Priority,
+  type Todo,
+  type UpdateTodoInput,
+} from '@wctodo/shared';
 import { Command, InvalidArgumentError, Option } from 'commander';
 import { createClient, type Client } from './client';
 import { configPath, loadConfig, type CliConfig } from './config';
@@ -81,8 +87,10 @@ program
   .action(async (opts: { completed?: boolean; all?: boolean; json?: boolean }) => {
     const api = client();
     const status = opts.all ? 'all' : opts.completed ? 'completed' : 'open';
-    const [todos, settings] = await Promise.all([api.list(status), api.settings()]);
-    print(opts.json, todos, () => formatTodoTable(todos, settings, new Date()));
+    const [list, settings] = await Promise.all([api.list(status), api.settings()]);
+    const now = new Date();
+    const todos = overdueFirst(list, now);
+    print(opts.json, todos, () => formatTodoTable(todos, settings, now));
   });
 
 program
