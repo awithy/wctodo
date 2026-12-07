@@ -7,6 +7,7 @@ import {
   type Priority,
 } from '@wctodo/shared';
 import type { NotificationSender, NtfyMessage } from './ntfy';
+import { isNotificationQuietHours } from './quiet-hours';
 import type { TodoRecord, TodoRepo } from './repo';
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -87,19 +88,23 @@ export class Notifier {
     clearInterval(this.timer);
   }
 
-  /** Check every open todo once. Returns the ids that were notified. */
-  async runOnce(now = new Date()): Promise<number[]> {
-    if (this.running) return [];
+  /** Check every open todo once outside quiet hours. Returns the ids that were notified. */
+  async runOnce(now?: Date): Promise<number[]> {
+    const checkedAt = now ?? new Date();
+    if (this.running || isNotificationQuietHours(checkedAt)) return [];
     this.running = true;
     const sent: number[] = [];
     try {
       for (const todo of this.repo.listWithDueDate()) {
-        const state = notificationDue(todo, now, this.opts);
+        const state = notificationDue(todo, checkedAt, this.opts);
         if (!state) continue;
+        // Earlier sends in this batch may have taken us into quiet hours.
+        const sendAt = now ?? new Date();
+        if (isNotificationQuietHours(sendAt)) break;
         try {
-          await this.send(buildMessage(todo, state, now, this.opts.publicUrl));
+          await this.send(buildMessage(todo, state, checkedAt, this.opts.publicUrl));
           // Only record success, so a failed send is retried on the next tick.
-          this.repo.markNotified(todo.id, state, now);
+          this.repo.markNotified(todo.id, state, sendAt);
           sent.push(todo.id);
           this.opts.log.info({ todoId: todo.id, state }, 'notification sent');
         } catch (err) {

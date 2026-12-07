@@ -6,7 +6,7 @@ import { TodoRepo, type TodoRecord } from './repo';
 
 const H = 60 * 60 * 1000;
 const defaults = { notifyBeforeHours: 24, notifyEveryHours: 4 };
-const due = new Date('2026-11-10T12:00:00Z');
+const due = new Date('2026-11-10T18:00:00Z');
 const at = (hoursFromDue: number) => new Date(due.getTime() + hoursFromDue * H);
 
 const todo = (over: Partial<TodoRecord> = {}): TodoRecord => ({
@@ -90,10 +90,10 @@ describe('Notifier', () => {
     repo.create({ title: 'No due date' });
     const notifier = new Notifier(repo, async (m) => void sent.push(m), { ...defaults, log });
 
-    expect(await notifier.runOnce(at(-30))).toEqual([]);
+    expect(await notifier.runOnce(at(-25))).toEqual([]);
+    expect(await notifier.runOnce(at(-24))).toEqual([t.id]);
+    expect(await notifier.runOnce(at(-23))).toEqual([]);
     expect(await notifier.runOnce(at(-20))).toEqual([t.id]);
-    expect(await notifier.runOnce(at(-19))).toEqual([]);
-    expect(await notifier.runOnce(at(-16))).toEqual([t.id]);
     expect(await notifier.runOnce(at(0.1))).toEqual([t.id]);
     expect(sent.map((m) => m.title)).toEqual([
       'Due soon: Pay rent',
@@ -102,6 +102,45 @@ describe('Notifier', () => {
     ]);
     repo.complete(t.id);
     expect(await notifier.runOnce(at(10))).toEqual([]);
+  });
+
+  it.each([
+    { season: 'PST', start: '2026-11-11T06:00:00Z', end: '2026-11-11T15:00:00Z' },
+    { season: 'PDT', start: '2026-07-11T05:00:00Z', end: '2026-07-11T14:00:00Z' },
+  ])('pauses from 10 p.m. to 7 a.m. in $season', async ({ start, end }) => {
+    const t = repo.create({ title: 'Pay rent', dueAt: start, priority: 'critical' });
+    const notifier = new Notifier(repo, async (m) => void sent.push(m), { ...defaults, log });
+    const beforeStart = new Date(Date.parse(start) - 1000);
+
+    expect(await notifier.runOnce(beforeStart)).toEqual([t.id]);
+    expect(await notifier.runOnce(new Date(start))).toEqual([]);
+    expect(await notifier.runOnce(new Date(Date.parse(end) - 1000))).toEqual([]);
+    expect(repo.get(t.id)).toMatchObject({
+      lastNotifiedAt: beforeStart.toISOString(),
+      lastNotifiedState: 'due-soon',
+    });
+    expect(await notifier.runOnce(new Date(end))).toEqual([t.id]);
+    expect(await notifier.runOnce(new Date(Date.parse(end) + 2 * H))).toEqual([]);
+    expect(sent.map((m) => m.title)).toEqual(['Due soon: Pay rent', 'Overdue: Pay rent']);
+  });
+
+  it('stops sending when a batch crosses into quiet hours', async () => {
+    const start = '2026-11-11T06:00:00Z';
+    const first = repo.create({ title: 'First', dueAt: start });
+    const second = repo.create({ title: 'Second', dueAt: start });
+    const notifier = new Notifier(repo, async () => void vi.setSystemTime(new Date(start)), {
+      ...defaults,
+      log,
+    });
+
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date(Date.parse(start) - 1000));
+      expect(await notifier.runOnce()).toEqual([first.id]);
+      expect(repo.get(second.id).lastNotifiedAt).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('retries after a failed send', async () => {

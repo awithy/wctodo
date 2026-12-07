@@ -95,7 +95,7 @@ publishes to ntfy:
 
 - **Due soon:** once a todo is within `notifyBeforeHours` of its due date (default
   `NOTIFY_BEFORE_HOURS`, 24h).
-- **Overdue:** immediately when the due date passes, at a higher ntfy priority.
+- **Overdue:** on the first check after the due date passes, at a higher ntfy priority.
 - **Repeats:** every `notifyEveryHours` (default `NOTIFY_EVERY_HOURS`, 4h) for as long as the todo
   stays due soon or overdue.
 
@@ -104,7 +104,12 @@ overdue. Changing a todo's due date starts a fresh cycle. If ntfy can't be reach
 is retried on the next check. If `PUBLIC_URL` is set, tapping a notification opens that todo in the web
 app.
 
-To check your ntfy setup, run `wctodo notify-test`.
+**Quiet hours:** No ntfy notifications are sent from 10 p.m. until 7 a.m. Pacific time
+(`America/Los_Angeles`, including daylight saving time), regardless of the server's `TZ`. On the
+first check at or after 7 a.m., the server sends reminders that are still due based on each todo's
+current state. It does not replay missed overnight reminders.
+
+To check your ntfy setup, run `wctodo notify-test` outside quiet hours.
 
 ## Server configuration
 
@@ -210,7 +215,7 @@ All endpoints are JSON under `/api`.
 | `POST /api/todos/:id/reopen`   |                                                                                                    |
 | `POST /api/todos/:id/skip`     | Repeating todos only: move on to the next due date.                                                |
 | `POST /api/todos/:id/move`     | `{ position }`, 1-based and clamped to the list.                                                   |
-| `POST /api/notifications/test` | Sends a test notification.                                                                         |
+| `POST /api/notifications/test` | Sends a test notification outside quiet hours.                                                     |
 
 `dueAt` must be an ISO 8601 timestamp with a timezone offset or `Z`. Completing a repeating todo
 returns it with its next due date (still open). Validation errors return `400` with a readable

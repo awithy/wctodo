@@ -12,6 +12,7 @@ import Fastify, { type FastifyServerOptions } from 'fastify';
 import { z } from 'zod';
 import { HttpError } from './errors';
 import type { NotificationSender } from './ntfy';
+import { isNotificationQuietHours } from './quiet-hours';
 import { toTodo, type TodoRepo } from './repo';
 
 export interface AppDeps {
@@ -89,6 +90,9 @@ export async function buildApp({ repo, settings, send, webDist, logger = false }
 
   app.post('/api/notifications/test', async () => {
     if (!send) throw new HttpError(409, 'Notifications are not configured (set NTFY_TOPIC)');
+    if (isNotificationQuietHours(new Date())) {
+      throw new HttpError(409, 'Notifications are paused from 10 p.m. to 7 a.m. Pacific time');
+    }
     await send({
       title: 'wctodo test notification',
       message: 'If you can read this, notifications are working.',

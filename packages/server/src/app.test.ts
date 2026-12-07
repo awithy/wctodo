@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Todo } from '@wctodo/shared';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from './app';
 import { openDatabase } from './db';
 import { TodoRepo } from './repo';
@@ -103,6 +103,33 @@ describe('API', () => {
     expect((await app.inject({ method: 'GET', url: '/api/settings' })).json()).toEqual(settings);
     const res = await app.inject({ method: 'POST', url: '/api/notifications/test' });
     expect(res.statusCode).toBe(409);
+  });
+
+  it('rejects test notifications during quiet hours and sends them during the day', async () => {
+    const send = vi.fn(async () => {});
+    const ntfyApp = await buildApp({
+      repo: new TodoRepo(openDatabase(':memory:')),
+      settings: { ...settings, notificationsEnabled: true },
+      send,
+    });
+    const testNotification = () =>
+      ntfyApp.inject({ method: 'POST', url: '/api/notifications/test' });
+
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-11-11T06:00:00Z'));
+      const res = await testNotification();
+      expect(res.statusCode).toBe(409);
+      expect(res.json().message).toContain('Pacific time');
+      expect(send).not.toHaveBeenCalled();
+
+      vi.setSystemTime(new Date('2026-11-11T15:00:00Z'));
+      expect((await testNotification()).json()).toEqual({ ok: true });
+      expect(send).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+      await ntfyApp.close();
+    }
   });
 
   it('returns JSON 404 for unknown API routes', async () => {
