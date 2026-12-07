@@ -117,7 +117,7 @@ describe('TodoRepo repeating todos', () => {
     });
   });
 
-  it('records a completed copy and rolls on to the end of the list', () => {
+  it('reschedules the same open todo without creating a completed copy', () => {
     const t = repo.create({ title: 'Trash', repeat: sundays, priority: 'high', detail: 'bins' });
     repo.create({ title: 'Other' });
     repo.markNotified(t.id, 'overdue', clock);
@@ -125,25 +125,36 @@ describe('TodoRepo repeating todos', () => {
     const next = repo.complete(t.id);
     expect(next).toMatchObject({
       id: t.id,
+      detail: t.detail,
+      priority: t.priority,
+      repeat: t.repeat,
       completedAt: null,
       dueAt: '2026-11-21T22:00:00.000Z',
       lastNotifiedAt: null,
+      lastNotifiedState: null,
       position: 2,
     });
     expect(titles()).toEqual(['Other', 'Trash']);
-    const [done] = repo.list('completed');
-    expect(done).toMatchObject({
-      title: 'Trash',
-      detail: 'bins',
-      priority: 'high',
-      dueAt: t.dueAt,
-      repeat: null,
-      completedAt: clock.toISOString(),
-    });
-    expect(done!.id).not.toBe(t.id);
+    expect(repo.list('completed')).toEqual([]);
+    expect(repo.listWithDueDate()).toEqual([next]);
   });
 
-  it('skips without recording a completion', () => {
+  it('restarts a completion-based interval from the day it was done', () => {
+    const t = repo.create({
+      title: 'Change filter',
+      dueAt: '2026-11-03T22:00:00Z', // Wed 4th 09:00 in Sydney, a week before completion
+      repeat: { unit: 'day', interval: 30, from: 'completion', tz: SYD },
+    });
+    expect(repo.complete(t.id)).toMatchObject({
+      id: t.id,
+      repeat: t.repeat,
+      completedAt: null,
+      dueAt: '2026-12-10T22:00:00.000Z', // Fri 11th 09:00 in Sydney
+    });
+    expect(repo.list('completed')).toEqual([]);
+  });
+
+  it('also advances repeating todos when skipped', () => {
     const t = repo.create({ title: 'Trash', repeat: sundays });
     expect(repo.skip(t.id).dueAt).toBe('2026-11-21T22:00:00.000Z');
     expect(repo.list('completed')).toEqual([]);

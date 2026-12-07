@@ -23,6 +23,11 @@ export function TodoItem({ todo, sortable, now, settings, onToggle, onOpen }: Pr
     isDragging,
   } = useSortable({ id: todo.id, disabled: !sortable });
   const done = todo.completedAt !== null;
+  const toggleLabel = done
+    ? 'Mark as not done'
+    : todo.repeat
+      ? 'Mark occurrence done and reschedule'
+      : 'Mark as done';
 
   return (
     <li
@@ -49,7 +54,8 @@ export function TodoItem({ todo, sortable, now, settings, onToggle, onOpen }: Pr
         type="checkbox"
         checked={done}
         onChange={() => onToggle(todo)}
-        aria-label={done ? 'Mark as not done' : 'Mark as done'}
+        aria-label={toggleLabel}
+        title={toggleLabel}
       />
       <button className="todo-body" onClick={() => onOpen(todo)}>
         <span className="todo-title">{todo.title}</span>

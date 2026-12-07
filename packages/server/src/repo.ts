@@ -185,21 +185,11 @@ export class TodoRepo {
       const todo = this.get(id);
       if (todo.completedAt) return todo;
       const now = this.now();
-      const ts = now.toISOString();
       if (todo.repeat) {
-        // Record this occurrence as a separate completed todo, then roll on to the next one.
-        this.db
-          .prepare(
-            `INSERT INTO todos (title, detail, due_at, priority, position,
-               notify_before_hours, notify_every_hours, completed_at, created_at, updated_at)
-             SELECT title, detail, due_at, priority, position,
-               notify_before_hours, notify_every_hours, @ts, @ts, @ts
-             FROM todos WHERE id = @id`,
-          )
-          .run({ ts, id });
         this.advance(todo, now);
         return this.get(id);
       }
+      const ts = now.toISOString();
       this.db
         .prepare('UPDATE todos SET completed_at = ?, updated_at = ? WHERE id = ?')
         .run(ts, ts, id);
@@ -208,7 +198,7 @@ export class TodoRepo {
     })();
   }
 
-  /** Move a repeating todo on to its next due date without recording a completion. */
+  /** Move a repeating todo on to its next due date, like completing its current occurrence. */
   skip(id: number): TodoRecord {
     return this.db.transaction(() => {
       const todo = this.get(id);

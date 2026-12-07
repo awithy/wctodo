@@ -9,6 +9,7 @@ import { api } from './api';
 import { QuickAdd } from './components/QuickAdd';
 import { TodoEditor, type EditorTarget } from './components/TodoEditor';
 import { TodoList } from './components/TodoList';
+import { formatDue } from './format';
 import { useNow } from './useNow';
 
 type View = 'open' | 'repeating' | 'completed';
@@ -43,6 +44,7 @@ export function App() {
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
   const [editing, setEditing] = useState<EditorTarget | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [rescheduled, setRescheduled] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const now = useNow(30_000);
 
@@ -85,8 +87,9 @@ export function App() {
   }, [showError]);
 
   /** Run a change, then reload. Resolves to whether it succeeded. */
-  const mutate = (action: () => Promise<unknown>) =>
-    action()
+  const mutate = (action: () => Promise<unknown>) => {
+    setRescheduled(null);
+    return action()
       .then(
         () => {
           setError(null);
@@ -98,9 +101,11 @@ export function App() {
         },
       )
       .finally(reload);
+  };
 
   const openEditor = (target: EditorTarget) => {
     setError(null);
+    setRescheduled(null);
     setEditing(target);
   };
 
@@ -143,7 +148,16 @@ export function App() {
   };
 
   const handleToggle = (todo: Todo) =>
-    void mutate(() => (todo.completedAt ? api.reopen(todo.id) : api.complete(todo.id)));
+    void mutate(async () => {
+      if (todo.completedAt) {
+        await api.reopen(todo.id);
+        return;
+      }
+      const next = await api.complete(todo.id);
+      if (next.repeat && !next.completedAt && next.dueAt) {
+        setRescheduled(`“${next.title}” is still active. Next due ${formatDue(next.dueAt)}.`);
+      }
+    });
 
   const handleSkip = (todo: Todo) => {
     setEditing(null);
@@ -181,6 +195,15 @@ export function App() {
         <p className="banner error" role="alert">
           {error}
           <button className="link" onClick={() => setError(null)}>
+            dismiss
+          </button>
+        </p>
+      )}
+
+      {rescheduled && (
+        <p className="banner success">
+          <span role="status">{rescheduled}</span>
+          <button className="link" onClick={() => setRescheduled(null)}>
             dismiss
           </button>
         </p>

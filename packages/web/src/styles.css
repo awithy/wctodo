@@ -178,6 +178,10 @@ button.icon:hover {
   color: var(--text);
 }
 
+.banner.success {
+  border-left-color: var(--ok);
+}
+
 .quick-add {
   display: flex;
   gap: 0.5rem;

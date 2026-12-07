@@ -175,22 +175,23 @@ program
 
 program
   .command('done')
-  .description('mark todos as completed')
+  .description('complete todos, or reschedule them if they repeat')
   .argument('<ids...>', 'todo ids', (v, prev: number[] = []) => [...prev, parseId(v)])
   .action(async (ids: number[]) => {
     const api = client();
     for (const id of ids) {
       const todo = await api.complete(id);
-      // Repeating todos stay open with their next due date.
       console.log(
-        `Completed ${formatTodoLine(todo)}${todo.completedAt ? '' : formatNextDue(todo)}`,
+        todo.completedAt
+          ? `Completed ${formatTodoLine(todo)}`
+          : `Rescheduled ${formatTodoLine(todo)}${formatNextDue(todo)}`,
       );
     }
   });
 
 program
   .command('skip')
-  .description('move repeating todos on to their next due date without completing them')
+  .description('move repeating todos on to their next due date')
   .argument('<ids...>', 'todo ids', (v, prev: number[] = []) => [...prev, parseId(v)])
   .action(async (ids: number[]) => {
     const api = client();

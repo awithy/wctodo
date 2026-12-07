@@ -269,13 +269,13 @@ export function TodoEditor({
                 Delete
               </button>
               <button type="button" onClick={() => onToggle(todo)}>
-                {todo.completedAt ? 'Reopen' : 'Complete'}
+                {todo.completedAt ? 'Reopen' : todo.repeat ? 'Complete & reschedule' : 'Complete'}
               </button>
               {todo.repeat && !todo.completedAt && (
                 <button
                   type="button"
                   onClick={() => onSkip(todo)}
-                  title="Move on to the next due date without completing"
+                  title="Move on to the next due date"
                 >
                   Skip
                 </button>

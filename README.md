@@ -63,9 +63,10 @@ you see. Positions stay the same, and the API still returns todos by position.
 ## Repeating todos
 
 A todo can repeat on a fixed schedule ("take out the trash every Sunday") or a set time after you
-complete it ("change the filter 30 days after"). Completing a repeating todo records a separate
-completed todo for the history, then moves the original (same id) on to its next due date and to the
-end of the list. Skipping moves it on without recording anything. Deleting it leaves the history.
+complete it ("change the filter 30 days after"). Completing a repeating todo keeps the same todo
+open, moves it to its next due date and to the end of the open order, and resets its notification
+cycle. Nothing is added to Completed. If the next occurrence isn't due soon, you'll find it under
+Repeating. The CLI's `skip` command also advances the next due date.
 
 A rule is stored as:
 
@@ -170,7 +171,7 @@ wctodo edit 3 --due none --every 1 -p critical
 wctodo edit 3 --before default              # back to the server default
 wctodo edit 3 --repeat none                 # stop repeating
 wctodo done 3 4                             # repeating todos move on to their next due date
-wctodo skip 3                               # move a repeating todo on without completing it
+wctodo skip 3                               # also move a repeating todo to its next due date
 wctodo reopen 3
 wctodo move 5 top                           # or a position number, or "bottom"
 wctodo rm 3                                 # asks first; -y to skip
@@ -218,5 +219,5 @@ All endpoints are JSON under `/api`.
 | `POST /api/notifications/test` | Sends a test notification outside quiet hours.                                                     |
 
 `dueAt` must be an ISO 8601 timestamp with a timezone offset or `Z`. Completing a repeating todo
-returns it with its next due date (still open). Validation errors return `400` with a readable
-`message`.
+returns it with its next due date, still open and without creating a completed copy. Validation
+errors return `400` with a readable `message`.

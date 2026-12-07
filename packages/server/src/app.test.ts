@@ -73,9 +73,14 @@ describe('API', () => {
     expect(skipped).not.toHaveProperty('repeatStart');
 
     res = await app.inject({ method: 'POST', url: `/api/todos/${t.id}/complete` });
-    expect(res.json<Todo>().completedAt).toBeNull();
+    expect(res.statusCode).toBe(200);
+    const next = res.json<Todo>();
+    expect(next).toMatchObject({ id: t.id, repeat: t.repeat, completedAt: null });
+    expect(Date.parse(next.dueAt!)).toBeGreaterThan(Date.parse(skipped.dueAt!));
+    res = await app.inject({ method: 'GET', url: '/api/todos?status=open' });
+    expect(res.json<Todo[]>()).toEqual([next]);
     res = await app.inject({ method: 'GET', url: '/api/todos?status=completed' });
-    expect(res.json<Todo[]>().map((c) => c.title)).toEqual(['Trash']);
+    expect(res.json<Todo[]>()).toEqual([]);
 
     res = await app.inject({
       method: 'PATCH',
